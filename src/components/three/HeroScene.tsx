@@ -1,120 +1,369 @@
 import { useRef, useMemo } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
-import { Float } from '@react-three/drei'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { EffectComposer, Bloom } from '@react-three/postprocessing'
 import * as THREE from 'three'
 
-function FabricParticles() {
-  const meshRef = useRef<THREE.Points>(null)
-  const count = 6000
+// Shader-based fabric mesh — looks like actual woven cloth
+function FabricMesh() {
+  const meshRef = useRef<THREE.Mesh>(null)
+  const mouseRef = useRef(new THREE.Vector2(0, 0))
+  const { viewport } = useThree()
 
-  const { positions, velocities } = useMemo(() => {
-    const positions = new Float32Array(count * 3)
-    const velocities = new Float32Array(count * 3)
-    for (let i = 0; i < count; i++) {
-      // Spread particles in a wide, fabric-like sheet
-      positions[i * 3] = (Math.random() - 0.5) * 8
-      positions[i * 3 + 1] = (Math.random() - 0.5) * 5
-      positions[i * 3 + 2] = (Math.random() - 0.5) * 3
-      // Gentle wave velocities
-      velocities[i * 3] = (Math.random() - 0.5) * 0.002
-      velocities[i * 3 + 1] = (Math.random() - 0.5) * 0.003
-      velocities[i * 3 + 2] = (Math.random() - 0.5) * 0.001
+  useMemo(() => {
+    if (typeof window !== 'undefined') {
+      const handler = (e: MouseEvent) => {
+        mouseRef.current.x = (e.clientX / window.innerWidth) * 2 - 1
+        mouseRef.current.y = -(e.clientY / window.innerHeight) * 2 + 1
+      }
+      window.addEventListener('mousemove', handler)
+      return () => window.removeEventListener('mousemove', handler)
     }
-    return { positions, velocities }
   }, [])
 
-  const sizes = useMemo(() => {
-    const s = new Float32Array(count)
-    for (let i = 0; i < count; i++) {
-      s[i] = Math.random() * 2 + 0.5
-    }
-    return s
-  }, [])
+  const uniforms = useMemo(() => ({
+    uTime: { value: 0 },
+    uMouse: { value: new THREE.Vector2(0, 0) },
+  }), [])
 
   useFrame(({ clock }) => {
     if (!meshRef.current) return
-    const geo = meshRef.current.geometry
-    const pos = geo.attributes.position.array as Float32Array
-    const t = clock.getElapsedTime()
-
-    for (let i = 0; i < count; i++) {
-      const ix = i * 3
-      // Fabric wave motion
-      pos[ix] += velocities[ix] + Math.sin(t * 0.3 + pos[ix + 1] * 0.5) * 0.001
-      pos[ix + 1] += velocities[ix + 1] + Math.cos(t * 0.2 + pos[ix] * 0.3) * 0.001
-      pos[ix + 2] += velocities[ix + 2] + Math.sin(t * 0.4 + pos[ix] * 0.2) * 0.0005
-
-      // Keep within bounds - soft wrap
-      if (Math.abs(pos[ix]) > 4) velocities[ix] *= -1
-      if (Math.abs(pos[ix + 1]) > 3) velocities[ix + 1] *= -1
-      if (Math.abs(pos[ix + 2]) > 2) velocities[ix + 2] *= -1
-    }
-
-    geo.attributes.position.needsUpdate = true
-    meshRef.current.rotation.y = t * 0.02
+    const mat = meshRef.current.material as THREE.ShaderMaterial
+    mat.uniforms.uTime.value = clock.getElapsedTime()
+    mat.uniforms.uMouse.value.set(
+      mouseRef.current.x * viewport.width * 0.5,
+      mouseRef.current.y * viewport.height * 0.5
+    )
   })
 
+  const vertexShader = `
+    uniform float uTime;
+    uniform vec2 uMouse;
+    varying vec2 vUv;
+    varying float vElevation;
+    varying vec3 vNormal;
+    varying vec3 vPos;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+      return mix(
+        mix(hash(i), hash(i + vec2(1,0)), f.x),
+        mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x),
+        f.y
+      );
+    }
+
+    float fbm(vec2 p) {
+      float v = 0.0, amp = 0.5;
+      mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
+      for (int i = 0; i < 5; i++) {
+        v += noise(p) * amp;
+        p = rot * p * 2.0;
+        amp *= 0.5;
+      }
+      return v;
+    }
+
+    float getHeight(vec2 p, float t) {
+      // === MAJOR WRINKLES — large visible folds like a real shirt ===
+      // Gravity drape — shirt hanging/laying creates broad undulations
+      float drape = sin(p.x * 0.35) * 0.7 + sin(p.y * 0.28 + 1.0) * 0.5;
+
+      // Large organic fold — the big wrinkle you see across a polo chest
+      float bigFold = fbm(p * 0.35 + t * 0.008) * 1.4;
+
+      // Diagonal tension creases — like fabric pulled from shoulders
+      float diag1 = sin((p.x + p.y) * 0.6 + fbm(p * 0.2) * 3.0) * 0.35;
+      float diag2 = sin((p.x * 0.8 - p.y * 1.2) * 0.5 + fbm(p * 0.25 + 5.0) * 2.5) * 0.25;
+
+      // Secondary wrinkles — smaller rumples in the cotton
+      float rumple = fbm(p * 0.8 + t * 0.005 + 2.0) * 0.5;
+
+      // Pressed fold lines — as if folded in packaging
+      float press1 = exp(-pow((p.x + 1.0) * 0.8, 2.0)) * 0.4;
+      float press2 = exp(-pow((p.y - 0.5) * 0.7, 2.0)) * 0.3;
+
+      // Fine cotton texture
+      float fine = fbm(p * 2.0 + t * 0.003) * 0.1;
+
+      return drape + bigFold + diag1 + diag2 + rumple + press1 + press2 + fine - 1.0;
+    }
+
+    void main() {
+      vUv = uv;
+      vec3 pos = position;
+      float t = uTime;
+
+      float z = getHeight(pos.xy, t);
+
+      // Mouse indent
+      vec2 diff = pos.xy - uMouse;
+      float dist = length(diff);
+      z += exp(-dist * dist * 0.4) * -0.8;
+
+      pos.z = z;
+      vElevation = z;
+
+      // Central-difference normals (4-tap)
+      float e = 0.03;
+      vec2 px = pos.xy;
+      float zL = getHeight(px + vec2(-e, 0), t);
+      float zR = getHeight(px + vec2( e, 0), t);
+      float zD = getHeight(px + vec2(0,-e), t);
+      float zU = getHeight(px + vec2(0, e), t);
+
+      // Mouse indent on neighbors
+      zL += exp(-dot(px + vec2(-e,0) - uMouse, px + vec2(-e,0) - uMouse) * 0.4) * -0.8;
+      zR += exp(-dot(px + vec2( e,0) - uMouse, px + vec2( e,0) - uMouse) * 0.4) * -0.8;
+      zD += exp(-dot(px + vec2(0,-e) - uMouse, px + vec2(0,-e) - uMouse) * 0.4) * -0.8;
+      zU += exp(-dot(px + vec2(0, e) - uMouse, px + vec2(0, e) - uMouse) * 0.4) * -0.8;
+
+      vNormal = normalize(vec3((zL - zR) / (2.0 * e), (zD - zU) / (2.0 * e), 1.0));
+      vPos = pos;
+
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+    }
+  `
+
+  const fragmentShader = `
+    varying vec2 vUv;
+    varying float vElevation;
+    varying vec3 vNormal;
+    varying vec3 vPos;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash(i), hash(i + vec2(1,0)), f.x),
+        mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x),
+        f.y
+      );
+    }
+
+    void main() {
+      // Dark premium polo colors
+      vec3 fabricDark  = vec3(0.06, 0.055, 0.05);   // deep shadow
+      vec3 fabricMid   = vec3(0.12, 0.10, 0.09);    // base fabric
+      vec3 fabricLight = vec3(0.22, 0.18, 0.15);    // lit ridges
+      vec3 goldTint    = vec3(0.35, 0.28, 0.18);    // warm accent
+
+      vec3 N = normalize(vNormal);
+
+      // === PIQUÉ KNIT TEXTURE — dense, realistic polo stitch ===
+      // Real polo piqué has ~16-20 stitches per inch — dense diamond grid
+      float knitScale = 160.0;
+      vec2 knitP = vUv * knitScale;
+      float knitRow = floor(knitP.y);
+      float knitOff = mod(knitRow, 2.0) * 0.5;
+      vec2 knitCell = fract(vec2(knitP.x + knitOff, knitP.y)) - 0.5;
+
+      // Diamond stitch bump — each knit loop creates a small raised diamond
+      float diamond = max(0.0, 1.0 - (abs(knitCell.x) + abs(knitCell.y)) * 2.8);
+      diamond = diamond * diamond; // sharper bump profile
+
+      // === VISIBLE STITCH LINES — the key to looking like real knit ===
+      // Horizontal course lines — the rows between each knit row
+      float courseY = fract(knitP.y);
+      float courseLine = 1.0 - smoothstep(0.0, 0.08, abs(courseY - 0.5));
+      courseLine += 1.0 - smoothstep(0.0, 0.08, courseY); // top edge
+      courseLine += 1.0 - smoothstep(0.0, 0.08, 1.0 - courseY); // bottom edge
+      courseLine = min(courseLine, 1.0);
+
+      // Vertical wale lines — the columns of V-shaped loops
+      float waleX = fract(knitP.x + knitOff);
+      float waleLine = 1.0 - smoothstep(0.0, 0.06, abs(waleX - 0.5));
+      waleLine += 1.0 - smoothstep(0.0, 0.06, waleX);
+      waleLine += 1.0 - smoothstep(0.0, 0.06, 1.0 - waleX);
+      waleLine = min(waleLine, 1.0);
+
+      // Combined stitch grid — courses are more visible than wales (like real piqué)
+      float stitchGrid = courseLine * 0.7 + waleLine * 0.3;
+
+      // Second layer — finer detail at 2x scale for depth
+      vec2 fineP = vUv * knitScale * 2.0;
+      float fineRow = floor(fineP.y);
+      float fineOff = mod(fineRow, 2.0) * 0.5;
+      vec2 fineCell = fract(vec2(fineP.x + fineOff, fineP.y)) - 0.5;
+      float fineBump = max(0.0, 1.0 - (abs(fineCell.x) + abs(fineCell.y)) * 3.0);
+
+      // Perturb normal with BOTH scales for rich texture
+      vec3 knitNormal = N;
+      // Main piqué bumps
+      knitNormal.x += knitCell.x * diamond * 1.2;
+      knitNormal.y += knitCell.y * diamond * 1.2;
+      // Fine detail layer (subtle)
+      knitNormal.x += fineCell.x * fineBump * 0.3;
+      knitNormal.y += fineCell.y * fineBump * 0.3;
+      knitNormal = normalize(knitNormal);
+
+      // === LIGHTING — dramatic to reveal the 3D cloth ===
+      // Key light — strong directional from top-left
+      vec3 L1 = normalize(vec3(0.4, 0.7, 0.9));
+      float diff1 = max(dot(knitNormal, L1), 0.0);
+      // Cotton half-lambert (wraps slightly into shadow for softer falloff)
+      float halfLambert1 = diff1 * 0.7 + 0.3;
+
+      // Edge/rim light — catches the ridges of wrinkles from the side
+      vec3 L2 = normalize(vec3(-0.8, 0.0, 0.5));
+      float diff2 = max(dot(knitNormal, L2), 0.0);
+
+      // Back light — subtle glow from behind on fold edges
+      float facing = dot(N, vec3(0.0, 0.0, 1.0));
+      float rim = pow(max(1.0 - facing, 0.0), 2.5) * 0.3;
+
+      // Very slight cotton sheen — only on direct reflection
+      float spec = pow(max(dot(reflect(-L1, knitNormal), vec3(0, 0, 1)), 0.0), 16.0) * 0.08;
+
+      // === COLOR COMPOSITION ===
+      // Base: blend between shadow and lit based on main diffuse
+      vec3 color = mix(fabricDark, fabricMid, halfLambert1);
+      // Add side light
+      color += fabricLight * diff2 * 0.4;
+
+      // === STITCH TEXTURE on color ===
+      // Stitch lines are slightly darker — the grooves between yarn loops
+      color *= 1.0 - stitchGrid * 0.12;
+      // Diamond bumps on ridges catch more light
+      color += fabricLight * diamond * diff1 * 0.3;
+      // Fine knit detail adds subtle variation
+      color += fabricLight * fineBump * diff1 * 0.06;
+
+      // Cotton sheen with gold tint
+      color += goldTint * spec;
+      // Rim glow
+      color += goldTint * rim * 0.5;
+
+      // === AMBIENT OCCLUSION from wrinkle depth ===
+      // Deep valleys are much darker — this sells the 3D
+      float ao = smoothstep(-1.5, 0.5, vElevation);
+      color *= 0.5 + ao * 0.5;
+      // Peaks get a subtle highlight
+      color += fabricLight * smoothstep(0.3, 1.2, vElevation) * 0.12;
+
+      // === COTTON FIBER micro-noise — breaks CG smoothness ===
+      float fiber = noise(vUv * 200.0);
+      color *= 0.97 + fiber * 0.06;
+
+      // Edge fade
+      float edge = smoothstep(0.0, 0.20, vUv.x) * smoothstep(1.0, 0.80, vUv.x)
+                 * smoothstep(0.0, 0.20, vUv.y) * smoothstep(1.0, 0.80, vUv.y);
+
+      gl_FragColor = vec4(color, edge * 0.55);
+    }
+  `
+
   return (
-    <points ref={meshRef}>
-      <bufferGeometry>
-        <bufferAttribute
-          attach="attributes-position"
-          args={[positions, 3]}
-          count={count}
-        />
-        <bufferAttribute
-          attach="attributes-size"
-          args={[sizes, 1]}
-          count={count}
-        />
-      </bufferGeometry>
-      <pointsMaterial
-        size={0.015}
-        color="#c9a96e"
+    <mesh ref={meshRef}>
+      <planeGeometry args={[20, 13, 300, 200]} />
+      <shaderMaterial
+        uniforms={uniforms}
+        vertexShader={vertexShader}
+        fragmentShader={fragmentShader}
         transparent
-        opacity={0.4}
-        sizeAttenuation
-        blending={THREE.AdditiveBlending}
+        side={THREE.DoubleSide}
         depthWrite={false}
       />
-    </points>
+    </mesh>
   )
 }
 
-function GoldenRing({ radius, speed }: { radius: number; speed: number }) {
-  const ref = useRef<THREE.Mesh>(null)
+// Elegant flowing ribbons — intentional curves suggesting draped fabric
+function ElegantRibbons() {
+  const groupRef = useRef<THREE.Group>(null)
+
+  const ribbonData = useMemo(() => [
+    {
+      // Grand arch — main compositional ribbon
+      points: [
+        new THREE.Vector3(-8, -1.5, -1.5),
+        new THREE.Vector3(-4, 2, -0.5),
+        new THREE.Vector3(0, 3.2, 0),
+        new THREE.Vector3(3, 1.5, -0.3),
+        new THREE.Vector3(7, -2, -1),
+      ],
+      radius: 0.035,
+      opacity: 0.1,
+      speed: 0.1,
+      phase: 0,
+    },
+    {
+      // S-curve — counterpoint
+      points: [
+        new THREE.Vector3(-6, 3.5, -0.8),
+        new THREE.Vector3(-2.5, 0.5, 0.5),
+        new THREE.Vector3(1, -2, 0),
+        new THREE.Vector3(5, 1, -0.4),
+      ],
+      radius: 0.025,
+      opacity: 0.07,
+      speed: 0.07,
+      phase: 1.5,
+    },
+    {
+      // Draped swag — suggestive of fabric
+      points: [
+        new THREE.Vector3(-5, -3.2, -0.5),
+        new THREE.Vector3(-1.5, -1.8, 0.3),
+        new THREE.Vector3(2, -3.8, -0.2),
+        new THREE.Vector3(5, -2.5, 0.1),
+        new THREE.Vector3(6.5, -3.2, -0.5),
+      ],
+      radius: 0.02,
+      opacity: 0.06,
+      speed: 0.12,
+      phase: 3.0,
+    },
+  ], [])
 
   useFrame(({ clock }) => {
-    if (!ref.current) return
+    if (!groupRef.current) return
     const t = clock.getElapsedTime()
-    ref.current.rotation.x = t * speed * 0.3
-    ref.current.rotation.z = t * speed * 0.2
+    groupRef.current.children.forEach((child, i) => {
+      const r = ribbonData[i]
+      child.position.y = Math.sin(t * r.speed + r.phase) * 0.25
+      child.rotation.z = Math.sin(t * r.speed * 0.6 + r.phase) * 0.012
+    })
   })
 
   return (
-    <Float speed={1.5} rotationIntensity={0.3} floatIntensity={0.5}>
-      <mesh ref={ref}>
-        <torusGeometry args={[radius, 0.008, 16, 100]} />
-        <meshStandardMaterial
-          color="#c9a96e"
-          emissive="#a08545"
-          emissiveIntensity={0.3}
-          transparent
-          opacity={0.15}
-          metalness={0.9}
-          roughness={0.1}
-        />
-      </mesh>
-    </Float>
+    <group ref={groupRef}>
+      {ribbonData.map((r, i) => {
+        const curve = new THREE.CatmullRomCurve3(r.points)
+        const tube = new THREE.TubeGeometry(curve, 80, r.radius, 8, false)
+        return (
+          <mesh key={i} geometry={tube}>
+            <meshBasicMaterial
+              color="#c9a96e"
+              transparent
+              opacity={r.opacity}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        )
+      })}
+    </group>
   )
 }
 
 export default function HeroScene() {
   return (
     <Canvas
-      camera={{ position: [0, 0, 5], fov: 50 }}
-      gl={{ antialias: true, alpha: true }}
+      camera={{ position: [0, 0, 6], fov: 45 }}
+      gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+      dpr={[1, 2]}
       style={{
         position: 'absolute',
         top: 0,
@@ -124,20 +373,14 @@ export default function HeroScene() {
         pointerEvents: 'none',
       }}
     >
-      <ambientLight intensity={0.2} />
-      <pointLight position={[5, 5, 5]} intensity={0.3} color="#c9a96e" />
-      <pointLight position={[-5, -3, 3]} intensity={0.15} color="#d4c5a9" />
-
-      <FabricParticles />
-      <GoldenRing radius={2.5} speed={0.4} />
-      <GoldenRing radius={1.8} speed={-0.3} />
-      <GoldenRing radius={3.2} speed={0.2} />
+      <FabricMesh />
+      <ElegantRibbons />
 
       <EffectComposer>
         <Bloom
-          luminanceThreshold={0.2}
+          luminanceThreshold={0.25}
           luminanceSmoothing={0.9}
-          intensity={0.8}
+          intensity={0.5}
           mipmapBlur
         />
       </EffectComposer>

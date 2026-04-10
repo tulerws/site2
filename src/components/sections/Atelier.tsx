@@ -3,6 +3,7 @@ import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import type { Lang } from '../../i18n/translations'
 import { t } from '../../i18n/translations'
+import AtelierScene from '../three/AtelierScene'
 
 gsap.registerPlugin(ScrollTrigger)
 
@@ -10,149 +11,111 @@ interface AtelierProps {
   lang: Lang
 }
 
-function AnimatedStat({ number, label, delay }: { number: string; label: string; delay: number }) {
-  const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-
-    gsap.fromTo(el, { y: 30, opacity: 0 }, {
-      y: 0,
-      opacity: 1,
-      duration: 0.8,
-      ease: 'power3.out',
-      delay,
-      scrollTrigger: {
-        trigger: el,
-        start: 'top 88%',
-        toggleActions: 'play none none reverse',
-      },
-    })
-
-    const numEl = el.querySelector('.stat-num')
-    if (!numEl) return
-    const raw = number.replace(/[^0-9]/g, '')
-    const suffix = number.replace(/[0-9]/g, '')
-    const target = parseInt(raw) || 0
-
-    const counter = { val: 0 }
-    gsap.to(counter, {
-      val: target,
-      duration: 2.5,
-      ease: 'power2.out',
-      scrollTrigger: {
-        trigger: el,
-        start: 'top 88%',
-        toggleActions: 'play none none reverse',
-      },
-      onUpdate: () => {
-        numEl.textContent = Math.round(counter.val) + suffix
-      },
-    })
-  }, [number, delay])
-
-  return (
-    <div ref={ref} className="text-center opacity-0">
-      <div className="stat-num font-display text-4xl md:text-5xl font-light text-gradient-gold mb-2 italic">{number}</div>
-      <div className="font-body text-[10px] tracking-[0.4em] uppercase text-cream/25">{label}</div>
-    </div>
-  )
-}
-
 export default function Atelier({ lang }: AtelierProps) {
-  const headlineRef = useRef<HTMLHeadingElement>(null)
-  const descRef = useRef<HTMLParagraphElement>(null)
-  const text1Ref = useRef<HTMLParagraphElement>(null)
-  const text2Ref = useRef<HTMLParagraphElement>(null)
-  const dividerRef = useRef<HTMLDivElement>(null)
+  const sectionRef = useRef<HTMLElement>(null)
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const imageRef = useRef<HTMLDivElement>(null)
+  const textBlockRef = useRef<HTMLDivElement>(null)
+  const statsRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const tl = gsap.timeline({
-      scrollTrigger: {
-        trigger: headlineRef.current,
-        start: 'top 78%',
-        toggleActions: 'play none none reverse',
-      },
-    })
+    const section = sectionRef.current
+    if (!section) return
 
-    tl.fromTo(headlineRef.current, { y: 50, opacity: 0 }, {
-      y: 0, opacity: 1, duration: 1.2, ease: 'power3.out',
-    })
-    tl.fromTo(descRef.current, { y: 30, opacity: 0 }, {
-      y: 0, opacity: 1, duration: 0.8, ease: 'power3.out',
-    }, '-=0.6')
-    tl.fromTo(dividerRef.current, { scaleX: 0 }, {
-      scaleX: 1, duration: 1, ease: 'power3.inOut',
-    }, '-=0.3')
-    tl.fromTo(text1Ref.current, { y: 30, opacity: 0 }, {
-      y: 0, opacity: 1, duration: 0.8, ease: 'power3.out',
-    }, '-=0.4')
-    tl.fromTo(text2Ref.current, { y: 30, opacity: 0 }, {
-      y: 0, opacity: 1, duration: 0.8, ease: 'power3.out',
-    }, '-=0.5')
+    // Title clip reveal
+    gsap.fromTo(titleRef.current,
+      { clipPath: 'inset(0 100% 0 0)', opacity: 0 },
+      {
+        clipPath: 'inset(0 0% 0 0)', opacity: 1,
+        duration: 1.5, ease: 'power4.inOut',
+        scrollTrigger: { trigger: section, start: 'top 70%', toggleActions: 'play none none reverse' },
+      }
+    )
+
+    // 3D scene fades in (no scale — scale causes Canvas resize jump)
+    gsap.fromTo(imageRef.current,
+      { opacity: 0 },
+      {
+        opacity: 1,
+        duration: 1.4, ease: 'power2.out',
+        scrollTrigger: { trigger: imageRef.current, start: 'top 80%', toggleActions: 'play none none reverse' },
+      }
+    )
+
+    // Text block
+    gsap.fromTo(textBlockRef.current,
+      { y: 50, opacity: 0 },
+      {
+        y: 0, opacity: 1,
+        duration: 1, ease: 'power3.out',
+        scrollTrigger: { trigger: textBlockRef.current, start: 'top 85%', toggleActions: 'play none none reverse' },
+      }
+    )
+
+    // Stats stagger
+    const statEls = statsRef.current?.querySelectorAll('.stat-item')
+    if (statEls) {
+      gsap.fromTo(statEls,
+        { y: 30, opacity: 0 },
+        {
+          y: 0, opacity: 1,
+          stagger: 0.15, duration: 0.8, ease: 'power3.out',
+          scrollTrigger: { trigger: statsRef.current, start: 'top 85%', toggleActions: 'play none none reverse' },
+        }
+      )
+    }
   }, [])
 
-  return (
-    <section id="atelier" className="relative py-40 md:py-56 px-8 md:px-16 overflow-hidden">
-      {/* Subtle glow */}
-      <div data-speed="-0.2" className="absolute top-0 left-1/3 w-[500px] h-[500px] bg-gold/[0.02] rounded-full blur-[200px]" />
-      <div data-speed="0.15" className="absolute bottom-0 right-1/4 w-[400px] h-[400px] bg-rose-muted/[0.02] rounded-full blur-[180px]" />
+  const stats = t('atelier.stats', lang) as Array<{ number: string; label: string }>
 
-      <div className="max-w-5xl mx-auto">
-        {/* Tag */}
-        <p className="font-body text-[10px] tracking-[0.5em] uppercase text-gold/25 mb-12">
+  return (
+    <section id="atelier" ref={sectionRef} className="relative min-h-screen overflow-hidden">
+      {/* Full-screen 3D scene background */}
+      <div
+        ref={imageRef}
+        className="absolute inset-0 opacity-0"
+        style={{ background: 'linear-gradient(160deg, #131311, #1a1917)' }}
+      >
+        <AtelierScene />
+      </div>
+
+      {/* Centered text overlay */}
+      <div className="relative z-10 min-h-screen flex flex-col items-center justify-center px-8 md:px-16 text-center">
+        {/* Tag  */}
+        <p className="font-accent text-[10px] tracking-[0.5em] uppercase text-gold/20 mb-8">
           {t('atelier.tag', lang)}
         </p>
 
-        {/* Headline */}
         <h2
-          ref={headlineRef}
-          className="font-display text-3xl md:text-5xl lg:text-6xl font-light text-cream/90 italic leading-tight max-w-4xl opacity-0 scramble-title"
+          ref={titleRef}
+          className="font-display text-5xl md:text-7xl lg:text-8xl font-normal text-ivory/85 italic leading-tight opacity-0"
         >
           {t('atelier.title', lang)}
         </h2>
 
-        {/* Description */}
-        <p
-          ref={descRef}
-          className="mt-8 font-body text-base md:text-lg text-cream/35 max-w-2xl leading-relaxed opacity-0"
-        >
-          {t('atelier.description', lang)}
-        </p>
-
-        {/* Divider */}
-        <div
-          ref={dividerRef}
-          className="mt-16 mb-16 divider-gold origin-left"
-          style={{ transform: 'scaleX(0)' }}
-        />
-
-        {/* Two-column text */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-10 md:gap-20 mb-24">
-          <p
-            ref={text1Ref}
-            className="font-body text-sm md:text-base text-cream/35 leading-[1.9] opacity-0"
-          >
-            {t('atelier.text1', lang)}
+        <div ref={textBlockRef} className="mt-10 max-w-xl opacity-0">
+          <p className="font-body text-sm md:text-base text-ivory/30 leading-[2]">
+            {t('atelier.description', lang)}
           </p>
-          <p
-            ref={text2Ref}
-            className="font-body text-sm md:text-base text-cream/25 leading-[1.9] opacity-0"
-          >
-            {t('atelier.text2', lang)}
+
+          <div className="mt-8 mx-auto h-[1px] w-16" style={{ background: 'linear-gradient(90deg, transparent, #c9a96e, transparent)' }} />
+
+          <p className="mt-8 font-body text-sm text-ivory/20 leading-[2]">
+            {t('atelier.text1', lang)}
           </p>
         </div>
 
-        {/* Stats */}
-        <div className="grid grid-cols-3 gap-10 max-w-2xl mx-auto">
-          {(t('atelier.stats', lang) as Array<{ number: string; label: string }>).map((stat, i) => (
-            <AnimatedStat
-              key={stat.label}
-              number={stat.number}
-              label={stat.label}
-              delay={i * 0.12}
-            />
+        {/* Stats — horizontal, centered */}
+        <div ref={statsRef} className="mt-16 flex gap-12 md:gap-20">
+          {stats.map((stat) => (
+            <div key={stat.label} className="stat-item opacity-0">
+              <div className="font-display text-3xl md:text-4xl font-normal text-gold/70 italic">
+                {stat.number}
+              </div>
+              <div className="mt-1 font-body text-[9px] tracking-[0.3em] uppercase text-ivory/15">
+                {stat.label}
+              </div>
+            </div>
           ))}
         </div>
       </div>

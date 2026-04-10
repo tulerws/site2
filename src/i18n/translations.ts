@@ -6,6 +6,7 @@ type TranslationValue = string | Array<Record<string, string>>
 const translations: Record<Lang, Record<string, TranslationValue>> = {
   en: {
     // Nav
+    'nav.hero': 'Hero',
     'nav.collections': 'Collections',
     'nav.atelier': 'Atelier',
     'nav.heritage': 'Heritage',
@@ -20,7 +21,7 @@ const translations: Record<Lang, Record<string, TranslationValue>> = {
     'hero.tagline': 'Haute Couture',
     'hero.title1': 'Where Fabric',
     'hero.title2': 'Becomes Art',
-    'hero.subtitle': 'Crafting timeless silhouettes since 1987',
+    'hero.subtitle': 'Crafting timeless silhouettes since 1907',
     'hero.cta': 'Discover the Collection',
     'hero.scroll': 'Scroll to explore',
 
@@ -64,7 +65,7 @@ const translations: Record<Lang, Record<string, TranslationValue>> = {
     'atelier.stats': [
       { number: '200+', label: 'Hours Per Piece' },
       { number: '37', label: 'Master Artisans' },
-      { number: '1987', label: 'Founded' },
+      { number: '1907', label: 'Founded' },
     ],
 
     // Heritage
@@ -102,6 +103,7 @@ const translations: Record<Lang, Record<string, TranslationValue>> = {
 
   pt: {
     // Nav
+    'nav.hero': 'Início',
     'nav.collections': 'Coleções',
     'nav.atelier': 'Ateliê',
     'nav.heritage': 'Legado',
@@ -116,7 +118,7 @@ const translations: Record<Lang, Record<string, TranslationValue>> = {
     'hero.tagline': 'Haute Couture',
     'hero.title1': 'Onde o Tecido',
     'hero.title2': 'Se Torna Arte',
-    'hero.subtitle': 'Criando silhuetas atemporais desde 1987',
+    'hero.subtitle': 'Criando silhuetas atemporais desde 1907',
     'hero.cta': 'Descubra a Coleção',
     'hero.scroll': 'Role para explorar',
 
@@ -155,12 +157,12 @@ const translations: Record<Lang, Record<string, TranslationValue>> = {
     'atelier.tag': '[ O ATELIÊ ]',
     'atelier.title': 'Feito à Mão',
     'atelier.description': 'Cada ponto conta uma história. Nosso ateliê em Paris reúne mestres artesãos que transformam os mais finos tecidos em obras de arte vestíveis.',
-    'atelier.text1': 'Com mais de três décadas de expertise, nossa maison mescla técnicas tradicionais de costura com uma sensibilidade ousada e contemporânea — criando peças que transcendem estações e tendências.',
+    'atelier.text1': 'Com mais de um século de expertise, nossa maison mescla técnicas tradicionais de costura com uma sensibilidade ousada e contemporânea — criando peças que transcendem estações e tendências.',
     'atelier.text2': 'De seda plissada à mão a lã cortada com precisão, cada peça passa por uma média de 200 horas de trabalho manual meticuloso, garantindo que cada detalhe atenda aos padrões exigentes da haute couture.',
     'atelier.stats': [
       { number: '200+', label: 'Horas Por Peça' },
       { number: '37', label: 'Mestres Artesãos' },
-      { number: '1987', label: 'Fundação' },
+      { number: '1907', label: 'Fundação' },
     ],
 
     // Heritage

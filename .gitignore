@@ -45,3 +45,6 @@ pnpm-debug.log*
 *.bin
 *.exe
 *.dll
+
+.agents
+skills-lock.json

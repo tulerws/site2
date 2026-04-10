@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
-import TiltCard from '../ui/TiltCard'
 import type { Lang } from '../../i18n/translations'
 import { t } from '../../i18n/translations'
+import CollectionScene from '../three/CollectionScene'
 
 gsap.registerPlugin(ScrollTrigger)
 
@@ -11,14 +11,7 @@ interface CollectionsProps {
   lang: Lang
 }
 
-const cardAccents = [
-  { gradient: 'from-gold/6 to-charcoal-light/80', pattern: 'diagonal' },
-  { gradient: 'from-rose-muted/5 to-charcoal-light/80', pattern: 'dots' },
-  { gradient: 'from-gold-dark/5 to-charcoal-light/80', pattern: 'lines' },
-  { gradient: 'from-gold-light/4 to-charcoal-light/80', pattern: 'grid' },
-]
-
-function CollectionCard({
+function CollectionSlide({
   item,
   index,
   viewText,
@@ -27,93 +20,139 @@ function CollectionCard({
   index: number
   viewText: string
 }) {
-  const [isHovered, setIsHovered] = useState(false)
-  const accent = cardAccents[index % cardAccents.length]
+  const slideRef = useRef<HTMLDivElement>(null)
+  const imageRef = useRef<HTMLDivElement>(null)
+  const textRef = useRef<HTMLDivElement>(null)
+
+  const isReversed = index % 2 !== 0
+
+  useEffect(() => {
+    const slide = slideRef.current
+    const image = imageRef.current
+    const text = textRef.current
+    if (!slide || !image || !text) return
+
+    // Image parallax — moves slower than scroll for depth
+    gsap.fromTo(image,
+      { y: 80, opacity: 0 },
+      {
+        y: 0, opacity: 1, duration: 1.2, ease: 'power3.out',
+        scrollTrigger: {
+          trigger: slide,
+          start: 'top 75%',
+          toggleActions: 'play none none reverse',
+        },
+      }
+    )
+
+    // Text elements stagger in
+    const textChildren = text.children
+    gsap.fromTo(textChildren,
+      { y: 50, opacity: 0 },
+      {
+        y: 0, opacity: 1, duration: 1, ease: 'power3.out',
+        stagger: 0.12,
+        scrollTrigger: {
+          trigger: slide,
+          start: 'top 65%',
+          toggleActions: 'play none none reverse',
+        },
+      }
+    )
+
+    // Parallax on image during scroll-through
+    gsap.fromTo(image,
+      { yPercent: -8 },
+      {
+        yPercent: 8, ease: 'none',
+        scrollTrigger: {
+          trigger: slide,
+          start: 'top bottom',
+          end: 'bottom top',
+          scrub: 1,
+        },
+      }
+    )
+  }, [])
 
   return (
     <div
-      className="w-[80vw] md:w-[45vw] lg:w-[35vw] flex-shrink-0"
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      ref={slideRef}
+      className="min-h-screen flex items-center py-20 md:py-0"
     >
-      <TiltCard tiltIntensity={2}>
-        {/* Image placeholder — editorial style */}
-        <div className={`aspect-[3/4] bg-gradient-to-b ${accent.gradient} relative overflow-hidden`}>
-          <div className="absolute inset-0 dot-pattern opacity-20" />
-
-          {/* Abstract SVG art per card */}
-          <div className="absolute inset-0 flex items-center justify-center">
-            {index % 4 === 0 && (
-              <svg viewBox="0 0 200 300" className="w-full h-full opacity-[0.04]" fill="none">
-                <line x1="100" y1="20" x2="100" y2="280" stroke="#c9a96e" strokeWidth="0.5" />
-                <circle cx="100" cy="150" r="80" stroke="#c9a96e" strokeWidth="0.5" />
-                <circle cx="100" cy="150" r="40" stroke="#c9a96e" strokeWidth="0.5" />
-              </svg>
-            )}
-            {index % 4 === 1 && (
-              <svg viewBox="0 0 200 300" className="w-full h-full opacity-[0.04]" fill="none">
-                {Array.from({ length: 12 }).map((_, i) => (
-                  <line key={i} x1={20 + i * 15} y1="0" x2={20 + i * 15 - 40} y2="300" stroke="#c9a96e" strokeWidth="0.5" />
-                ))}
-              </svg>
-            )}
-            {index % 4 === 2 && (
-              <svg viewBox="0 0 200 300" className="w-full h-full opacity-[0.04]" fill="none">
-                <path d="M 40 280 Q 100 20 160 280" stroke="#c9a96e" strokeWidth="0.5" />
-                <path d="M 60 280 Q 100 50 140 280" stroke="#c9a96e" strokeWidth="0.5" />
-              </svg>
-            )}
-            {index % 4 === 3 && (
-              <svg viewBox="0 0 200 300" className="w-full h-full opacity-[0.04]" fill="none">
-                <rect x="50" y="80" width="100" height="140" stroke="#c9a96e" strokeWidth="0.5" />
-                <rect x="70" y="110" width="60" height="80" stroke="#c9a96e" strokeWidth="0.5" />
-              </svg>
-            )}
-          </div>
-
-          {/* Collection number */}
-          <span className="absolute top-6 right-6 font-display text-sm font-light text-gold/10 tracking-widest">
-            {String(index + 1).padStart(2, '0')}
-          </span>
-
-          {/* Category tag */}
-          <span className="absolute top-6 left-6 font-body text-[9px] tracking-[0.3em] uppercase text-gold/20">
-            {item.category}
-          </span>
-
-          {/* Hover overlay */}
+      <div className={`w-full grid grid-cols-1 lg:grid-cols-12 gap-8 md:gap-0 px-8 md:px-16 ${isReversed ? '' : ''}`}>
+        {/* Image / 3D Scene */}
+        <div
+          ref={imageRef}
+          className={`lg:col-span-7 ${isReversed ? 'lg:order-2' : 'lg:order-1'} opacity-0`}
+        >
           <div
-            className={`absolute inset-0 bg-gradient-to-t from-bg via-bg/60 to-transparent flex items-end p-8 transition-opacity duration-600 ${
-              isHovered ? 'opacity-100' : 'opacity-0'
-            }`}
+            className="relative aspect-[3/4] md:aspect-[4/5] overflow-hidden"
+            style={{ background: `linear-gradient(${135 + index * 30}deg, #141414, #1a1916)` }}
           >
-            <span className="font-body text-[10px] tracking-[0.3em] uppercase text-gold flex items-center gap-3">
-              {viewText}
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M7 17L17 7M17 7H7M17 7v10" />
-              </svg>
+            {/* 3D scene */}
+            <CollectionScene index={index} />
+
+            {/* Collection number — oversized watermark */}
+            <span className="absolute -top-4 -right-2 font-display text-[10rem] md:text-[16rem] font-normal text-ivory/[0.02] leading-none select-none pointer-events-none">
+              {String(index + 1).padStart(2, '0')}
             </span>
+
+            {/* Category badge */}
+            <span className="absolute top-8 left-8 font-accent text-[10px] tracking-[0.4em] uppercase text-gold/25">
+              {item.category}
+            </span>
+
+            {/* Bottom gradient */}
+            <div className="absolute inset-x-0 bottom-0 h-32 pointer-events-none"
+              style={{ background: 'linear-gradient(to top, rgba(10,10,10,0.6), transparent)' }} />
           </div>
         </div>
 
-        {/* Info */}
-        <div className="p-8">
-          <h3 className="font-display text-3xl md:text-4xl font-light text-cream/90 italic">
+        {/* Text content */}
+        <div
+          ref={textRef}
+          className={`lg:col-span-5 flex flex-col justify-center ${isReversed ? 'lg:order-1 lg:pr-16 xl:pr-24' : 'lg:order-2 lg:pl-16 xl:pl-24'}`}
+        >
+          {/* Tag line */}
+          <p className="font-accent text-[10px] tracking-[0.5em] uppercase text-gold/30 mb-6">
+            {item.category}
+          </p>
+
+          {/* Title */}
+          <h3 className="font-display text-5xl md:text-7xl lg:text-8xl font-normal text-ivory/80 italic tracking-tight leading-[0.95]">
             {item.title}
           </h3>
-          <p className="mt-4 font-body text-sm text-cream/30 leading-relaxed">
+
+          {/* Decorative line */}
+          <div className="mt-8 mb-8 h-[1px] w-16" style={{ background: 'linear-gradient(90deg, #c9a96e, transparent)' }} />
+
+          {/* Description */}
+          <p className="font-body text-sm md:text-base text-ivory/25 leading-[2] max-w-md">
             {item.description}
           </p>
+
+          {/* CTA */}
+          <div className="mt-10">
+            <a
+              href="#"
+              className="inline-flex items-center gap-3 font-accent text-[10px] tracking-[0.3em] uppercase text-gold/50 hover:text-gold/80 transition-colors duration-500 group"
+            >
+              {viewText}
+              <svg className="w-4 h-4 transition-transform duration-500 group-hover:translate-x-1 group-hover:-translate-y-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M7 17L17 7M17 7H7M17 7v10" />
+              </svg>
+            </a>
+          </div>
         </div>
-      </TiltCard>
+      </div>
     </div>
   )
 }
 
 export default function Collections({ lang }: CollectionsProps) {
   const sectionRef = useRef<HTMLElement>(null)
-  const trackRef = useRef<HTMLDivElement>(null)
-  const progressRef = useRef<HTMLDivElement>(null)
+  const titleRef = useRef<HTMLDivElement>(null)
 
   const items = t('collections.items', lang) as Array<{
     title: string
@@ -123,98 +162,42 @@ export default function Collections({ lang }: CollectionsProps) {
 
   useEffect(() => {
     const section = sectionRef.current
-    const track = trackRef.current
-    if (!section || !track) return
+    if (!section) return
 
-    const totalWidth = track.scrollWidth - window.innerWidth
-
-    const st = ScrollTrigger.create({
-      trigger: section,
-      start: 'top top',
-      end: () => `+=${totalWidth}`,
-      pin: true,
-      scrub: 1.2,
-      anticipatePin: 1,
-      onUpdate: (self) => {
-        gsap.set(track, { x: -self.progress * totalWidth })
-        if (progressRef.current) {
-          progressRef.current.style.transform = `scaleX(${self.progress})`
-        }
-      },
-    })
-
-    // Stagger cards
-    const cards = track.querySelectorAll('.collection-card')
-    gsap.fromTo(cards, { y: 80, opacity: 0 }, {
-      y: 0,
-      opacity: 1,
-      duration: 1,
-      ease: 'power3.out',
-      stagger: 0.15,
+    // Section title reveal
+    gsap.fromTo(titleRef.current, { y: 60, opacity: 0 }, {
+      y: 0, opacity: 1, duration: 1.2, ease: 'power3.out',
       scrollTrigger: {
         trigger: section,
         start: 'top 80%',
         toggleActions: 'play none none reverse',
       },
     })
-
-    return () => {
-      st.kill()
-    }
   }, [])
 
   return (
-    <section
-      id="collections"
-      ref={sectionRef}
-      className="relative overflow-hidden"
-      style={{ height: '100vh' }}
-    >
-      {/* Fixed header */}
-      <div className="absolute top-0 left-0 right-0 z-10 pt-32 px-8 md:px-16 pb-8">
-        <div className="flex items-end justify-between max-w-[95vw] mx-auto">
-          <div>
-            <p className="font-body text-[10px] tracking-[0.5em] uppercase text-gold/30 mb-5">
-              {t('collections.tag', lang)}
-            </p>
-            <h2 className="font-display text-4xl md:text-6xl lg:text-7xl font-light text-cream/90 italic scramble-title">
-              {t('collections.title', lang)}
-            </h2>
-            <p className="mt-4 font-body text-sm text-cream/25 max-w-md">
-              {t('collections.subtitle', lang)}
-            </p>
-          </div>
-          {/* Progress */}
-          <div className="hidden md:flex items-center gap-4 mb-3">
-            <div className="w-40 h-[1px] bg-cream/5 overflow-hidden">
-              <div
-                ref={progressRef}
-                className="h-full bg-gold/30 origin-left"
-                style={{ transform: 'scaleX(0)' }}
-              />
-            </div>
-          </div>
+    <section id="collections" ref={sectionRef} className="relative">
+      {/* Section header — full-width intro */}
+      <div className="min-h-[60vh] flex flex-col justify-center px-8 md:px-16">
+        <div ref={titleRef} className="opacity-0">
+          <p className="font-accent text-[10px] tracking-[0.5em] uppercase text-gold/20 mb-6">
+            {t('collections.tag', lang)}
+          </p>
+          <h2 className="font-display text-5xl md:text-7xl lg:text-8xl font-normal text-ivory/80 italic">
+            {t('collections.title', lang)}
+          </h2>
         </div>
       </div>
 
-      {/* Horizontal track */}
-      <div
-        ref={trackRef}
-        className="flex items-center gap-10 px-8 md:px-16 absolute top-0 left-0 h-full"
-        style={{ paddingTop: '14rem' }}
-      >
-        <div className="flex-shrink-0 w-[5vw]" />
-        {items.map((item, i) => (
-          <div key={item.title} className="collection-card opacity-0">
-            <CollectionCard
-              item={item}
-              index={i}
-              viewText={t('collections.viewAll', lang) as string}
-            />
-          </div>
-        ))}
-        <div className="flex-shrink-0 w-[10vw]" />
-      </div>
+      {/* Collection slides — vertical, alternating layout */}
+      {items.map((item, i) => (
+        <CollectionSlide
+          key={item.title}
+          item={item}
+          index={i}
+          viewText={t('collections.viewAll', lang) as string}
+        />
+      ))}
     </section>
   )
 }
